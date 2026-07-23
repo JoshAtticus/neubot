@@ -149,6 +149,98 @@
 
         <hr>
 
+        <h3><span class="method post">POST</span> Home Assistant Manual Entity Control</h3>
+        <p>Manually toggle or control a specific Home Assistant device without natural language parsing.</p>
+        
+        <div class="endpoint">
+            <code>https://neubot.joshattic.us/api/integrations/home-assistant/control</code>
+        </div>
+
+        <h4>Headers</h4>
+        <table>
+            <thead>
+                <tr>
+                    <th>Header</th>
+                    <th>Value</th>
+                    <th>Required</th>
+                    <th>Description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>Authorization</code></td>
+                    <td><code>Bearer &lt;token&gt;</code></td>
+                    <td>Yes</td>
+                    <td>Authentication token or session cookie.</td>
+                </tr>
+                <tr>
+                    <td><code>Content-Type</code></td>
+                    <td><code>application/json</code></td>
+                    <td>Yes</td>
+                    <td>Must be application/json.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4>Body Parameters</h4>
+        <table>
+            <thead>
+                <tr>
+                    <th>Parameter</th>
+                    <th>Type</th>
+                    <th>Required</th>
+                    <th>Description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>entity_id</code></td>
+                    <td>string</td>
+                    <td>Yes</td>
+                    <td>The Home Assistant entity ID (e.g., <code>light.desk_lamp</code>, <code>switch.fan</code>, <code>fan.bedroom</code>).</td>
+                </tr>
+                <tr>
+                    <td><code>action</code></td>
+                    <td>string</td>
+                    <td>Yes</td>
+                    <td>Service action to perform (e.g., <code>turn_on</code>, <code>turn_off</code>, or <code>toggle</code>).</td>
+                </tr>
+                <tr>
+                    <td><code>brightness</code></td>
+                    <td>integer</td>
+                    <td>No</td>
+                    <td>Brightness percentage from <code>1</code> to <code>100</code> (supported for light entities).</td>
+                </tr>
+                <tr>
+                    <td><code>color</code></td>
+                    <td>string | array</td>
+                    <td>No</td>
+                    <td>Light color. Accepts hex string (e.g. <code>"#ff0000"</code>), color name (e.g. <code>"red"</code>, <code>"warm white"</code>), or RGB tuple/array (e.g. <code>[255, 0, 0]</code>).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4>Example Request</h4>
+        <pre>{
+  "entity_id": "light.desk_lamp",
+  "action": "turn_on",
+  "brightness": 75,
+  "color": "#ffaa00"
+}</pre>
+
+        <h4>Example Response (Success)</h4>
+        <pre>{
+  "success": true
+}</pre>
+
+        <h4>Example Response (Error)</h4>
+        <pre>{
+  "success": false,
+  "error": "HA service returned 502"
+}</pre>
+
+        <hr>
+
         <h2>Widget Schemas</h2>
         <p>The <code>widgets</code> array optionally contains structured data objects for UI rendering. Below are the definitions for the supported widget types.</p>
 
@@ -191,30 +283,31 @@
 }</pre>
 
         <h3>Home Assistant Widget</h3>
-        <p><code>type: "home_assistant"</code> -- Returned for smart home control actions.</p>
+        <p><code>type: "home_assistant"</code> -- Returned for smart home control actions and sensor queries.</p>
         <pre>{
   "type": "home_assistant",
   "data": {
     "summary": "I turned on the Living Room Light.",
     "action": "turn_on", // "turn_on", "turn_off", "get_state", "multi"
-    "domain": "light",     // "light", "switch", "media_player", etc.
+    "domain": "light",     // "light", "switch", "fan", "sensor", "binary_sensor", etc.
     "devices": [
       {
         "entity_id": "light.living_room",
-        "name": "Living Room",
+        "name": "Living Room Light",
         "requested_action": "turn_on",
         "success": true,
         "code": 200,
         "state_before": "off",
-        "state_current": "on", // included for 'get_state' actions
-        "applied_color": "blue",
+        "state_current": "on", // Current state of the entity
+        "applied_color": "warm white",
         "applied_brightness_pct": 50,
         "attributes": {}
       }
     ],
     "applied": {
-      "color_name": "blue",
-      "brightness_pct": 50
+      "color_name": "warm white",
+      "brightness_pct": 50,
+      "restore_in_seconds": 0
     }
   }
 }</pre>
