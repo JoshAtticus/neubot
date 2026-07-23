@@ -168,8 +168,16 @@ def login_app():
     
     try:
         parsed_url = urlparse(callback_url)
-        app_name = parsed_url.netloc or "the application"
-    except:
+        scheme = parsed_url.scheme.lower()
+        if scheme.startswith('ms-app') or parsed_url.netloc.startswith('s-1-15-2-'):
+            app_name = "Windows Phone App"
+        elif parsed_url.netloc:
+            app_name = parsed_url.netloc
+        elif scheme:
+            app_name = f"{scheme.title()} App"
+        else:
+            app_name = "the application"
+    except Exception:
         app_name = "an external application"
 
     state = secrets.token_urlsafe(16)

@@ -1,3 +1,4 @@
+import backend.patch_werkzeug
 from flask import Flask
 from flask_cors import CORS
 from backend.config import Config
