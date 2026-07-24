@@ -7,8 +7,7 @@
     <title>Query API - neubot</title>
     <link rel="stylesheet" href="../styles.css">
     <link rel="stylesheet" href="../ui-kit.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css"
-        crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" crossorigin="anonymous">
     <link rel="icon" href="../neubot-icon.svg" type="image/svg+xml">
     <style>
         .docs-container {
@@ -24,7 +23,8 @@
             font-size: 0.95em;
         }
 
-        th, td {
+        th,
+        td {
             text-align: left;
             padding: 12px;
             border-bottom: 1px solid var(--color-border-medium);
@@ -42,7 +42,7 @@
             font-family: monospace;
             font-size: 0.9em;
         }
-        
+
         pre {
             background: var(--color-background-secondary);
             padding: 15px;
@@ -58,18 +58,25 @@
             font-weight: bold;
             text-transform: uppercase;
         }
-        
-        .get { background-color: rgba(61, 169, 252, 0.1); color: #3da9fc; }
-        .post { background-color: rgba(43, 203, 186, 0.1); color: #2bcbba; }
+
+        .get {
+            background-color: rgba(61, 169, 252, 0.1);
+            color: #3da9fc;
+        }
+
+        .post {
+            background-color: rgba(43, 203, 186, 0.1);
+            color: #2bcbba;
+        }
     </style>
 </head>
 
 <body>
     <div class="docs-container">
         <a href="index.html" class="back-link"><i class="fas fa-arrow-left"></i> Back to Docs</a>
-        
+
         <h1>Query API</h1>
-        <p>The core endpoint for interacting with Neubot's semantic engine. This endpoint processes natural language queries and returns structured responses, widgets, and thoughts.</p>
+        <p>The core endpoint for interacting with neubot. This endpoint processes natural language queries and returns structured responses, widgets, and thoughts.</p>
 
         <hr>
 
@@ -77,7 +84,7 @@
 
         <h3><span class="method post">POST</span> Process Query</h3>
         <p>Submit a natural language query for processing.</p>
-        
+
         <div class="endpoint">
             <code>https://neubot.joshattic.us/api/query</code>
         </div>
@@ -151,7 +158,7 @@
 
         <h3><span class="method post">POST</span> Home Assistant Manual Entity Control</h3>
         <p>Manually toggle or control a specific Home Assistant device without natural language parsing.</p>
-        
+
         <div class="endpoint">
             <code>https://neubot.joshattic.us/api/integrations/home-assistant/control</code>
         </div>
@@ -315,4 +322,5 @@
 
     </div>
 </body>
+
 </html>
