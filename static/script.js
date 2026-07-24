@@ -28,8 +28,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const bannerDismissed = localStorage.getItem('neubot_banner_dismissed') === 'true';
     const welcomeModalSeen = localStorage.getItem('neubot_welcome_seen') === 'true';
-    const whatsNewModalSeen = localStorage.getItem('neubot_whats_new_20260630_seen') === 'true';
-    const updatedTerms20260630Dismissed = localStorage.getItem('neubot_updated_terms_20260630_dismissed') === 'true';
+    const whatsNewModalSeen = localStorage.getItem('neubot_whats_new_20260724_seen') === 'true';
+    const updatedTerms20260724Dismissed = localStorage.getItem('neubot_updated_terms_20260724_dismissed') === 'true';
 
     if (!welcomeModalSeen) {
         welcomeModal.style.display = 'block';
@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    if (!updatedTerms20260630Dismissed) {
+    if (!updatedTerms20260724Dismissed) {
         updatedTermsBanner.style.display = 'flex';
     }
 
@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', function () {
             setTimeout(() => {
                 whatsNewModal.style.display = 'none';
             }, 300);
-            localStorage.setItem('neubot_whats_new_20260630_seen', 'true');
+            localStorage.setItem('neubot_whats_new_20260724_seen', 'true');
         });
     }
 
@@ -74,7 +74,7 @@ document.addEventListener('DOMContentLoaded', function () {
             setTimeout(() => {
                 whatsNewModal.style.display = 'none';
             }, 300);
-            localStorage.setItem('neubot_whats_new_20260630_seen', 'true');
+            localStorage.setItem('neubot_whats_new_20260724_seen', 'true');
 
             setTimeout(() => {
                 queryInput.focus();
@@ -88,7 +88,7 @@ document.addEventListener('DOMContentLoaded', function () {
             setTimeout(() => {
                 whatsNewModal.style.display = 'none';
             }, 300);
-            localStorage.setItem('neubot_whats_new_20260630_seen', 'true');
+            localStorage.setItem('neubot_whats_new_20260724_seen', 'true');
         }
     });
 
@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 setTimeout(() => {
                     whatsNewModal.style.display = 'none';
                 }, 300);
-                localStorage.setItem('neubot_whats_new_20260630_seen', 'true');
+                localStorage.setItem('neubot_whats_new_20260724_seen', 'true');
             }
 
             setTimeout(() => {
@@ -1071,7 +1071,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (updatedTermsBannerCloseBtn) {
         updatedTermsBannerCloseBtn.addEventListener('click', function () {
             updatedTermsBanner.style.display = 'none';
-            localStorage.setItem('neubot_updated_terms_20260630_dismissed', 'true');
+            localStorage.setItem('neubot_updated_terms_20260724_dismissed', 'true');
         });
     }
 

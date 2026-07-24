@@ -12,21 +12,10 @@ from backend.security import encrypt_token, decrypt_token
 from backend.config import Config
 from backend.utils import get_request_user_id, get_client_ip
 
-# Global thread-safe session dictionary for conversational awareness
-ha_sessions = {}
-ha_sessions_lock = threading.Lock()
+from backend.core.session import get_conversation_session
 
 def get_ha_session_dict():
-    if not has_request_context():
-        return {}
-    user_id = get_request_user_id()
-    if not user_id:
-        user_id = get_client_ip()
-    
-    with ha_sessions_lock:
-        if user_id not in ha_sessions:
-            ha_sessions[user_id] = {}
-        return ha_sessions[user_id]
+    return get_conversation_session()
 
 HA_ACTION_VERBS = {
     "turn on": "turn_on",
@@ -147,7 +136,7 @@ def extract_ha_entities(query: str, thought_logger: Callable[[str, Any], None]) 
         
         is_single_sensor = len(ql.split()) == 1 and ql.strip("?.,!") in SENSOR_KEYWORDS
         
-        transitions = [r"\bwhat\s+about\b", r"\bhow\s+about\b", r"\band\s+the\b", r"\band\b"]
+        transitions = [r"\bwhat\s+about\b", r"\bhow\s+about\b", r"\band\s+the\b", r"^\s*and\b"]
         has_transition = any(re.search(pat, ql) for pat in transitions) and any(re.search(rf"\b{re.escape(k)}\b", ql) for k in SENSOR_KEYWORDS)
         
         if has_pronoun or has_control_indicator or is_single_sensor or has_transition:
@@ -171,36 +160,42 @@ def extract_ha_entities(query: str, thought_logger: Callable[[str, Any], None]) 
 
         ha_area = None
         
+        def clean_area_candidate(cand: str) -> str:
+            if not cand:
+                return ""
+            res = cand.strip()
+            for kw in SENSOR_KEYWORDS:
+                res = re.sub(rf"\b{re.escape(kw)}\b", "", res, flags=re.IGNORECASE)
+            res = re.sub(r"^\s*(?:in|at|for|of|the|my|a|please|now|right|today|sensor|sensors|is|are|get|read|show|check|tell|what|whats|how|about|and|with|or)\s+", "", res, flags=re.IGNORECASE)
+            res = re.sub(r"\b(please|now|right|today|sensor|sensors|is|are|get|read|show|check|tell|what|whats|how|about|and)\b", "", res, flags=re.IGNORECASE)
+            return res.rstrip('?.,! ').strip()
+
         # 1. Match area after sensor keywords
         kw_pattern = r"\b(?:temperature|temp|tempature|temperatue|temperatur|humidity|humid|humdity|humidy|humidty|presence|motion|occupancy|movement|someone)\b"
+        sensor_chain_pattern = rf"{kw_pattern}(?:\s*(?:and|or|in|with|&|\+|,)\s*{kw_pattern})*"
         area_after_match = re.search(
-            rf"{kw_pattern}(?:\s+(?:and|or)\s+{kw_pattern})?\s*(?:in|at|for|of)?\s*(?:the|my)?\s*([a-zA-Z ]{{2,30}})",
+            rf"{sensor_chain_pattern}\s*(?:in|at|for|of)?\s*(?:the|my)?\s*([a-zA-Z'\- ]{{2,30}})",
             ql
         )
         if area_after_match:
-            candidate = area_after_match.group(1).strip()
-            candidate = re.sub(r"\b(please|now|right|today|sensor|sensors|is|are|get|read|show|check|tell|what|whats|how|about|and)\b", "", candidate).strip()
-            candidate = candidate.rstrip('?').strip()
+            candidate = clean_area_candidate(area_after_match.group(1))
             if candidate and len(candidate.split()) <= 3:
                 ha_area = candidate
 
         # 2. Preposition fallback
         if not ha_area:
-            area_match = re.search(r"\b(?:in|at|for|of)\s+(?:the|my)?\s*([a-zA-Z ]{2,30})", ql)
-            if area_match:
-                candidate = area_match.group(1).strip()
-                candidate = re.sub(r"\b(please|now|right|today|sensor|sensors|how|about|and)\b", "", candidate).strip()
-                candidate = candidate.rstrip('?').strip()
+            area_matches = re.finditer(r"\b(?:in|at|for|of)\s+(?:the|my)?\s*([a-zA-Z'\- ]{2,30})", ql)
+            for m in area_matches:
+                candidate = clean_area_candidate(m.group(1))
                 if candidate and len(candidate.split()) <= 3:
                     ha_area = candidate
 
         # 3. Backward match fallback
         if not ha_area:
             for kw in SENSOR_KEYWORDS:
-                m = re.search(rf"\b([a-zA-Z ]{{2,30}}?)\b{re.escape(kw)}\b", ql)
+                m = re.search(rf"\b([a-zA-Z'\- ]{{2,30}}?)\b{re.escape(kw)}\b", ql)
                 if m:
-                    candidate = m.group(1).strip()
-                    candidate = re.sub(r"\b(turn|switch|set|activate|run|start|stop|on|off|the|my|a|to|what|whats|is|are|check|get|read|how|about|and)\b", "", candidate).strip()
+                    candidate = clean_area_candidate(m.group(1))
                     if candidate and len(candidate.split()) <= 3:
                         ha_area = candidate
                         break
@@ -352,11 +347,12 @@ def format_ha_summary(action: str, domain: str, results: List[Dict[str, Any]]) -
 
 def execute_ha_tool(entities: Dict[str, Any], thought_logger: Callable[[str, Any], None]) -> Tuple[str, List[Dict[str, Any]]]:
     thought_logger("Executing Home Assistant tool", None)
-    if not current_user.is_authenticated:
+    user_id = current_user.id if (hasattr(current_user, 'is_authenticated') and current_user.is_authenticated) else get_request_user_id()
+    if not user_id:
         return "You need to login and link Home Assistant first.", []
     with get_db_connection() as conn:
         cur = conn.cursor()
-        cur.execute('SELECT base_url, access_token, refresh_token, expires_at FROM home_assistant_links WHERE user_id = ?', (current_user.id,))
+        cur.execute('SELECT base_url, access_token, refresh_token, expires_at FROM home_assistant_links WHERE user_id = ?', (user_id,))
         row = cur.fetchone()
     if not row:
         return "You haven't linked Home Assistant yet. Go to Integrations to connect it.", []
@@ -396,7 +392,7 @@ def execute_ha_tool(entities: Dict[str, Any], thought_logger: Callable[[str, Any
                 new_expires = int(time.time()) + int(td.get('expires_in', 1800))
                 with get_db_connection() as conn:
                     c2 = conn.cursor()
-                    c2.execute('UPDATE home_assistant_links SET access_token = ?, expires_at = ? WHERE user_id = ?', (encrypt_token(access_token), new_expires, current_user.id))
+                    c2.execute('UPDATE home_assistant_links SET access_token = ?, expires_at = ? WHERE user_id = ?', (encrypt_token(access_token), new_expires, user_id))
                     conn.commit()
         except Exception:
             pass 
@@ -447,8 +443,12 @@ def execute_ha_tool(entities: Dict[str, Any], thought_logger: Callable[[str, Any
 
     if sensor_types:
         user_name = None
-        if current_user.is_authenticated and hasattr(current_user, 'name') and current_user.name:
-            user_name = current_user.name.split()[0].lower()
+        u_obj = current_user if (hasattr(current_user, 'is_authenticated') and current_user.is_authenticated) else None
+        if not u_obj and user_id:
+            from backend.models.user import User
+            u_obj = User.get(user_id)
+        if u_obj and hasattr(u_obj, 'name') and u_obj.name:
+            user_name = u_obj.name.split()[0].lower()
 
         areas = []
         if area:

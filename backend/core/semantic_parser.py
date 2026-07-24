@@ -6,6 +6,7 @@ import math
 import random
 import threading
 import time
+import difflib
 from datetime import datetime, timedelta
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Any, Set, Tuple
@@ -18,6 +19,7 @@ from backend.config import Config
 from backend.database import get_db_connection
 from backend.utils import get_client_ip, get_request_user_id
 from backend.core.rate_limiter import RateLimiter
+from backend.core.session import get_conversation_session
 from backend.integrations.home_assistant import extract_ha_entities, execute_ha_tool, is_home_assistant_query
 from backend.security import decrypt_token
 
@@ -30,6 +32,30 @@ class SemanticParser:
     def __init__(self):
         self.thoughts: List[ThoughtStep] = []
         self.rate_limiter = RateLimiter()
+        
+        self.command_vocabulary = {
+            # Query Indicators & Verbs
+            "what", "whats", "what's", "how", "when", "where", "who", "why", "is", "are", "can", "could",
+            "will", "would", "should", "tell", "show", "find", "get", "check", "calculate", "compute",
+            "solve", "turn", "switch", "activate", "deactivate", "start", "stop", "run", "set", "dim",
+            "brighten", "open", "close", "search", "lookup", "read",
+            
+            # Common Words / Stopwords
+            "you", "me", "one", "the", "about", "this", "that", "there", "in", "for", "at", "with", "from",
+            "my", "your", "again", "please", "some", "more",
+            
+            # Tool & Intent Keywords
+            "weather", "time", "date", "day", "calculator", "joke", "jokes", "another", "repeat", "pardon",
+            "hello", "greetings", "goodnight", "morning", "afternoon", "evening",
+            
+            # Home Assistant & Sensor Domains
+            "temperature", "humidity", "presence", "motion", "occupancy", "light", "lights", "switch",
+            "switches", "fan", "fans", "lamp", "lamps", "bulb", "bulbs", "downlight", "downlights",
+            "bedroom", "kitchen", "living", "bathroom", "garage", "hallway", "office",
+            
+            # Math Operators & Words
+            "plus", "minus", "times", "multiplied", "divided", "over"
+        }
         
         self.query_indicators = {
             "what": "information_query",
@@ -116,10 +142,55 @@ class SemanticParser:
     def _add_thought(self, description: str, result: Any):
         self.thoughts.append(ThoughtStep(description, result))
     
+    def _spell_check_query(self, query: str) -> str:
+        words = re.findall(r"\w+|[^\w\s]", query)
+        corrected_words = []
+        vocab_list = list(self.command_vocabulary)
+
+        for token in words:
+            if not token.isalpha() or len(token) <= 2:
+                corrected_words.append(token)
+                continue
+
+            lowered = token.lower()
+            if lowered in self.command_vocabulary:
+                corrected_words.append(token)
+                continue
+
+            matches = difflib.get_close_matches(lowered, vocab_list, n=1, cutoff=0.75)
+            if matches:
+                matched_word = matches[0]
+                if token.isupper():
+                    matched_word = matched_word.upper()
+                elif token.istitle():
+                    matched_word = matched_word.title()
+                corrected_words.append(matched_word)
+            else:
+                corrected_words.append(token)
+
+        corrected_query = ""
+        for i, token in enumerate(corrected_words):
+            if i > 0 and token.isalnum() and corrected_words[i-1].isalnum():
+                corrected_query += " " + token
+            elif i > 0 and token in ["+", "-", "*", "/"] and corrected_words[i-1].isalnum():
+                corrected_query += " " + token
+            elif i > 0 and token.isalnum() and corrected_words[i-1] in ["+", "-", "*", "/"]:
+                corrected_query += " " + token
+            elif i > 0 and not token.isalnum() and token not in ["+", "-", "*", "/", "'"]:
+                corrected_query += token
+            elif i > 0 and (token == "'" or (corrected_words[i-1] == "'")):
+                corrected_query += token
+            else:
+                if i > 0:
+                    corrected_query += " " + token
+                else:
+                    corrected_query += token
+
+        return corrected_query
+    
     def _extract_query_type(self, tokens: List[str]) -> str:
         self._add_thought("Looking for query indicators", tokens[:3])
         
-        # Check greeting phrases first (supports multi-word greetings like "good evening")
         ql = " ".join(tokens).lower()
         for gp in self.greeting_phrases:
             if ql.startswith(gp) or f" {gp} " in ql:
@@ -136,26 +207,44 @@ class SemanticParser:
         self._add_thought("No clear query indicator found", "unknown_query")
         return "unknown_query"
     
-    def _identify_tools(self, tokens: List[str]) -> Set[str]:
+    def _identify_tools(self, tokens: List[str], raw_query: str = "") -> Set[str]:
         self._add_thought("Looking for tool references in query", None)
         
         found_tools = set()
         for token in tokens:
             clean_token = token.lower().strip(".,?!")
             if clean_token in self.known_tools:
-                self._add_thought(f"Found tool reference", clean_token)
+                self._add_thought("Found tool reference", clean_token)
                 found_tools.add(clean_token)
         
         if not found_tools:
             self._add_thought("No specific tools referenced", None)
         
         lowered = " ".join(tokens).lower()
+        query_text = raw_query or lowered
+
+        # Check for math expression
+        if "calculator" not in found_tools and "calc" not in found_tools:
+            if self._extract_math_expression(query_text):
+                found_tools.add("calculator")
+                self._add_thought("Inferred calculator tool from math expression", None)
 
         # Check for Home Assistant
         if "homeassistant" not in found_tools:
             if is_home_assistant_query(lowered):
                 found_tools.add("homeassistant")
                 self._add_thought("Inferred Home Assistant tool from verbs/domains", None)
+
+        # Check for chatbot chitchat keywords
+        chitchat_patterns = [
+            r"\b(who are you|your name|what are you called|what is your name)\b",
+            r"\b(i'm neubot, nice to meet you|i'm neubot, nice to meet you!|my name is neubot|i'm neubot|im neubot|neubot is my name)\b",
+            r"\b(how are you|how's it going|how are you doing)\b",
+            r"\b(what can you do|what are your abilities|help me|what tools do you have)\b"
+        ]
+        if any(re.search(pat, lowered) for pat in chitchat_patterns):
+            found_tools.add("chitchat")
+            self._add_thought("Inferred chitchat tool from general query", None)
 
         # Check for fun keywords
         fun_keywords = ["joke", "jokes", "destruct", "rainbow", "good morning", "good afternoon", "good evening", "good night", "goodnight"]
@@ -179,20 +268,6 @@ class SemanticParser:
             found_tools.add("personal")
             self._add_thought("Inferred personal tool from user identity query", None)
 
-        # Check for chatbot chitchat keywords
-        chitchat_patterns = [
-            r"\b(who are you|your name|what are you called|what is your name)\b",
-            r"\b(i'm neubot, nice to meet you|i'm neubot, nice to meet you!|my name is neubot|i'm neubot|im neubot|neubot is my name)\b",
-            r"\b(how are you|how's it going|how are you doing)\b",
-            r"\b(what can you do|what are your abilities|help me|what tools do you have)\b"
-        ]
-        if any(re.search(pat, lowered) for pat in chitchat_patterns):
-            found_tools.add("chitchat")
-            self._add_thought("Inferred chitchat tool from general query", None)
-
-        # Logic to determine if we should fallback to search
-        # If we already have specific tools (weather, time, calculator, etc),
-        # strictly reserve search for EXPLICIT search commands.
         explicit_search = False
         generic_search_intent = False
 
@@ -215,7 +290,6 @@ class SemanticParser:
             if "search" not in found_tools:
                 found_tools.add("search")
         elif generic_search_intent:
-            # Only add search if NO other tools found
             if not found_tools and "search" not in found_tools:
                 found_tools.add("search")
                 self._add_thought("Inferred search tool from generic phrase (no other tools found)", generic_search_intent)
@@ -277,7 +351,7 @@ class SemanticParser:
         for match in location_matches:
             location = match.group(1).strip()
             if not any(word.lower() in location.lower() for word in 
-                      ["what", "where", "when", "how", "why", "the", "weather", "time"]):
+                      ["what", "where", "when", "how", "why", "the", "weather", "time", "about"]):
                 self._add_thought("Found standalone location", location)
                 return location
         
@@ -362,18 +436,20 @@ class SemanticParser:
             current_day = datetime.now().strftime("%A")
         return f"Today is {current_day}."
     
-    def _get_weather(self, entities: Dict[str, Any]) -> str:
+    def _get_weather(self, entities: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         location = entities.get("location", "unknown location")
         self._add_thought("Executing weather tool", {"location": location})
         
-        if location == "unknown location":
-            return "I need a location to check the weather. Please specify a city or place."
+        if location == "unknown location" or not location:
+            session = entities.get("session") or get_conversation_session(entities.get("session_id"))
+            session["pending_intent"] = {"tool": "weather", "param": "location"}
+            return "I need a location to check the weather. Please specify a city or place.", []
         
         ip = get_client_ip()
         user_id = get_request_user_id()
         allowed, remaining = self.rate_limiter.check_rate_limit(ip, "weather", user_id)
         if not allowed:
-            return f"Sorry, I can't get weather information because you've exceeded your monthly limit."
+            return f"Sorry, I can't get weather information because you've exceeded your monthly limit.", []
         
         try:
             geolocator = Nominatim(user_agent="neubot")
@@ -381,7 +457,7 @@ class SemanticParser:
             
             if not location_data:
                 self._add_thought("Could not geocode location", location)
-                return f"I couldn't find the location '{location}'. Please check the spelling or try a different location."
+                return f"I couldn't find the location '{location}'. Please check the spelling or try a different location.", []
             
             capitalized_location = location_data.address.split(',')[0].strip()
             
@@ -393,11 +469,10 @@ class SemanticParser:
             
             if response.status_code != 200:
                 self._add_thought("OpenWeatherMap API error", {"status": response.status_code})
-                return f"Sorry, I couldn't retrieve the weather information for {capitalized_location} right now."
+                return f"Sorry, I couldn't retrieve the weather information for {capitalized_location} right now.", []
             
             weather_data = response.json()
             temp_c = weather_data["main"]["temp"]
-            # convert real units to wrong units
             temp_f = (temp_c * 9/5) + 32
             condition = weather_data["weather"][0]["description"]
             humidity = weather_data["main"]["humidity"]
@@ -430,13 +505,11 @@ class SemanticParser:
             return f"Sorry, there was an error retrieving weather information for {location}.", []
     
     def _highlight_query(self, query: str, location: Optional[str] = None) -> str:
-        # Use single pass replacement to avoid nesting tags
         query_indicators = ["what", "what's", "how", "when", "where", "who", "why", "is", "can", "tell", "show", "calculate", "compute", "solve"]
         tools = ["time", "weather", "date", "day", "calculator", "calc"]
         math_operators = ["plus", "minus", "times", "divided by", "multiplied by"]
         symbols = ["+", "-", "*", "/"]
 
-        # Combine all patterns into one regex, sorted by length descending to match longest first
         all_patterns = []
         for p in query_indicators: all_patterns.append((p, "query-indicator"))
         for p in tools: all_patterns.append((p, "tool-reference"))
@@ -446,36 +519,24 @@ class SemanticParser:
         if location:
             all_patterns.append((location, "entity-location"))
             
-        # Sort by length of pattern (descending)
         all_patterns.sort(key=lambda x: len(x[0]), reverse=True)
-        
-        # Build the master regex: (pattern1|pattern2|...)
-        # We handle word boundaries conditionally based on content
         
         pattern_map = {p.lower(): cls for p, cls in all_patterns}
         pattern_parts = []
         
         for p, _ in all_patterns:
             escaped = re.escape(p)
-            # If it starts with a word character, require word boundary at start
-            # If it ends with a word character, require word boundary at end
-            # This handles "weather" -> \bweather\b
-            # And "+" -> \+ (no boundary)
-            # And "Winston-Salem" -> \bWinston\-Salem\b
-            
             part = escaped
             if p[0].isalnum():
                 part = r'\b' + part
             if p[-1].isalnum():
                 part = part + r'\b'
-            
             pattern_parts.append(part)
 
         master_pattern = '(' + '|'.join(pattern_parts) + ')'
         
         def replace_match(match):
             word = match.group(0)
-            # keys in pattern_map are lowercased
             cls = pattern_map.get(word.lower())
             if cls:
                 return f'<span class="{cls}">{word}</span>'
@@ -484,7 +545,6 @@ class SemanticParser:
         try:
             result = re.sub(master_pattern, replace_match, query, flags=re.IGNORECASE)
         except Exception:
-            # Fallback if regex fails
             return query
             
         return result
@@ -630,6 +690,10 @@ class SemanticParser:
             self._add_thought("Evaluating expression", cleaned_expr)
             result = eval(cleaned_expr, {"__builtins__": {}})
             self._add_thought("Calculation result", result)
+            
+            session = entities.get("session") or get_conversation_session(entities.get("session_id"))
+            session["last_math_result"] = result
+            
             if isinstance(result, int):
                 return f"The result of {math_expression} is {result}."
             else:
@@ -650,11 +714,38 @@ class SemanticParser:
             "I would tell you a UDP joke, but you might not get it.",
             "Why do Java developers wear glasses? Because they don't C#.",
             "I told my computer I needed a break, and it said 'No problem — I'll go to sleep.'",
-            "What do you call 8 hobbits? A hobbyte." ,
+            "What do you call 8 hobbits? A hobbyte.",
+            "There are 10 types of people in the world: those who understand binary, and those who don't.",
+            "Why was the JavaScript developer sad? Because he didn't know how to null his feelings.",
+            "Why don't scientists trust atoms? Because they make up everything!",
+            "Why did the scarecrow win an award? Because he was outstanding in his field!",
+            "What do you call a fake noodle? An impasta!",
+            "Why don't skeletons fight each other? They don't have the guts.",
+            "Why did the bicycle fall over? Because it was two-tired!",
+            "How does a penguin build its house? Igloos it together!",
+            "What do you call a sleeping bull? A bulldozer!",
+            "Why can't your nose be 12 inches long? Because then it would be a foot!",
+            "Why did the math book look sad? Because it had too many problems.",
+            "Parallel lines have so much in common. It's a shame they'll never meet.",
+            "Why did the coffee file a police report? It got mugged.",
+            "What kind of shoes do ninja wear? Sneakers!",
+            "What do you call a belt made of watches? A waist of time!",
+            "What do you call a factory that makes okay products? A satisfactory!",
+            "Why did the golfer bring two pairs of pants? In case he got a hole in one!"
         ]
 
+        session = entities.get("session") or get_conversation_session(entities.get("session_id"))
+        used_jokes = session.setdefault("used_jokes", [])
+
         def pick_joke():
-            return random.choice(jokes)
+            available = [j for j in jokes if j not in used_jokes]
+            if not available:
+                used_jokes.clear()
+                available = jokes
+            chosen = random.choice(available)
+            used_jokes.append(chosen)
+            session["last_intent"] = "joke"
+            return chosen
 
         base_text = None
         widgets = []
@@ -669,12 +760,11 @@ class SemanticParser:
             base_text = "Good evening! 🌆" if 16 <= hour <= 23 else "It's not quite evening here, but hello!" 
         elif "good afternoon" in q:
             base_text = "Good afternoon! ☀️" if 12 <= hour < 17 else "It's not afternoon right now, but hello!" 
-        elif "tell me a joke" in q or q.strip() == "joke" or "another joke" in q:
+        elif "tell me a joke" in q or q.strip() in ["joke", "jokes"] or "another joke" in q or "another" in q or "another one" in q:
             base_text = pick_joke()
         elif "self destruct" in q or "self-destruct" in q:
             base_text = "Initiating self destruct sequence..."
             countdown_seconds = 5
-            # HA logic for self destruct omitted for brevity/modularity, can be added back if needed
             widgets.append({
                 "type": "fun_result",
                 "variant": "self_destruct",
@@ -683,7 +773,6 @@ class SemanticParser:
             })
         elif "rainbow" in q and ("light" in q or "lights" in q):
             base_text = "Launching rainbow sequence 🌈"
-            # HA logic for rainbow omitted for brevity/modularity
             widgets.append({
                 "type": "fun_result",
                 "variant": "rainbow",
@@ -741,13 +830,26 @@ class SemanticParser:
         return "I'm here to help you! How can I assist you?"
 
     def _should_split_query(self, query: str) -> List[str]:
-        if ' and ' not in query.lower() and ' then ' not in query.lower():
+        ql = query.lower()
+        if ' and ' not in ql and ' then ' not in ql:
             return []
             
         pattern = r'\s+and\s+then\s+|\s+then\s+|\s+and\s+'
         segments = re.split(pattern, query, flags=re.IGNORECASE)
         if len(segments) < 2:
             return []
+            
+        prep_pattern = r"\b(?:in|at|for|of)\s+(?:the|my)?\s*[a-zA-Z ]{2,30}"
+        sensor_kws = {"temperature", "temp", "tempature", "temperatue", "temperatur", "humidity", "humid", "humdity", "humidy", "humidty", "presence", "motion", "occupancy"}
+
+        for i in range(len(segments) - 1):
+            seg_i = segments[i].strip()
+            seg_words = set(re.findall(r"\w+", seg_i.lower()))
+            has_area_prep = bool(re.search(prep_pattern, seg_i, flags=re.IGNORECASE))
+            is_sensor_phrase = bool(seg_words & sensor_kws)
+            if is_sensor_phrase and not has_area_prep:
+                if any(re.search(prep_pattern, s, flags=re.IGNORECASE) for s in segments[i+1:]):
+                    return []
             
         action_indicators = {
             "what", "how", "when", "where", "who", "why", "is", "are", "can", "could", "would", "should",
@@ -769,7 +871,7 @@ class SemanticParser:
             return valid_segments
         return []
 
-    def process(self, query: str, user_timezone: str = Config.DEFAULT_TIMEZONE) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]], str]:
+    def process(self, query: str, user_timezone: str = Config.DEFAULT_TIMEZONE, session_id: Optional[str] = None) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]], str]:
         segments = self._should_split_query(query)
         if segments:
             responses = []
@@ -782,7 +884,7 @@ class SemanticParser:
                     if seg == segments[-1]:
                         seg += '?'
                 
-                resp, widgets, thoughts, highlighted = self.process_single(seg, user_timezone)
+                resp, widgets, thoughts, highlighted = self.process_single(seg, user_timezone, session_id=session_id)
                 responses.append(resp)
                 all_widgets.extend(widgets)
                 all_thoughts.extend(thoughts)
@@ -795,18 +897,140 @@ class SemanticParser:
             combined_highlighted = " <span class=\"conjunction\">and</span> ".join(highlighted_parts)
             return combined_response, all_widgets, all_thoughts, combined_highlighted
             
-        return self.process_single(query, user_timezone)
+        return self.process_single(query, user_timezone, session_id=session_id)
 
-    def process_single(self, query: str, user_timezone: str = Config.DEFAULT_TIMEZONE) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]], str]:
+    def process_single(self, query: str, user_timezone: str = Config.DEFAULT_TIMEZONE, session_id: Optional[str] = None) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]], str]:
         self._reset_thoughts()
         self._add_thought("Received query", query)
         
-        ql = query.lower()
-        tokens = re.findall(r"[\w']+|[.,!?;]", query)
-        
+        corrected = self._spell_check_query(query)
+        if corrected != query:
+            self._add_thought(f"Corrected spelling from '{query}' to '{corrected}'", corrected)
+            query = corrected
+
+        session = get_conversation_session(session_id)
+        ql = query.lower().strip()
+        tokens = re.findall(r"[\w']+|[+\-*/.,!?;]", query)
+
+        # 1. Repetition Intent ("Can you repeat that?", "Say that again", "Pardon")
+        repeat_patterns = [
+            r"^\s*can\s+you\s+repeat\s+(?:that|the\s+answer)?\s*[?!.]*$",
+            r"^\s*could\s+you\s+repeat\s+(?:that|the\s+answer)?\s*[?!.]*$",
+            r"^\s*repeat\s+(?:that|the\s+answer)?\s*[?!.]*$",
+            r"^\s*say\s+that\s+again\s*[?!.]*$",
+            r"^\s*say\s+it\s+again\s*[?!.]*$",
+            r"^\s*can\s+you\s+say\s+that\s+again\s*[?!.]*$",
+            r"^\s*what\s+was\s+that(?:\s+again)?\s*[?!.]*$",
+            r"^\s*what\s+did\s+you\s+say\s*[?!.]*$",
+            r"^\s*pardon(?:\s+me)?\s*[?!.]*$",
+            r"^\s*say\s+again\s*[?!.]*$",
+        ]
+        if any(re.search(pat, ql) for pat in repeat_patterns):
+            if "last_response" in session:
+                last_resp = session["last_response"]
+                last_widgets = session.get("last_widgets", [])
+                self._add_thought("Restored previous response from session for repetition", last_resp)
+                return last_resp, last_widgets, [t.__dict__ for t in self.thoughts], self._highlight_query(query)
+            else:
+                resp = "I don't have a previous response to repeat."
+                return resp, [], [t.__dict__ for t in self.thoughts], self._highlight_query(query)
+
+        # 2. Pending Intent Resolution (Missing Parameter Clarification)
+        pending = session.get("pending_intent")
+        if pending and pending.get("tool") in ["weather", "time"]:
+            clean_input = re.sub(r"^[?!.\s]+|[?!.\s]+$", "", query)
+            if clean_input and not any(w in clean_input.lower() for w in ["what", "how", "why", "when", "search"]):
+                tool_to_run = pending["tool"]
+                session.pop("pending_intent", None)
+                self._add_thought(f"Fulfilled pending parameter '{pending.get('param')}' with '{clean_input}'", clean_input)
+                entities = {"location": clean_input, "user_timezone": user_timezone, "search_query": clean_input}
+                result = self.known_tools[tool_to_run](entities)
+                text, widgets = (result[0], result[1]) if isinstance(result, tuple) else (result, [])
+                
+                session["last_query"] = query
+                session["last_response"] = text
+                session["last_widgets"] = widgets
+                session["last_thoughts"] = [t.__dict__ for t in self.thoughts]
+                session["last_tool"] = tool_to_run
+                session["last_location"] = clean_input
+                return text, widgets, [t.__dict__ for t in self.thoughts], self._highlight_query(query, clean_input)
+
+        # 3. Joke / Fun Follow-up ("Another one", "Tell me another", etc.)
+        joke_followup_patterns = [
+            r"^\s*another\s+one\b",
+            r"^\s*another\b",
+            r"^\s*one\s+more\b",
+            r"^\s*tell\s+me\s+another\b",
+            r"^\s*give\s+me\s+another\b",
+            r"^\s*tell\s+another\b",
+            r"^\s*got\s+another(?:\s+one)?\b",
+            r"^\s*another\s+joke\b",
+            r"^\s*one\s+more\s+joke\b",
+            r"^\s*tell\s+me\s+another\s+joke\b",
+            r"^\s*give\s+me\s+another\s+joke\b",
+            r"^\s*tell\s+me\s+one\s+more\b",
+            r"^\s*again\b"
+        ]
+        is_joke_followup = any(re.search(pat, ql) for pat in joke_followup_patterns) and (session.get("last_intent") == "joke" or session.get("last_tool") == "fun")
+
+        # 4. Location Follow-up ("What about Seattle?", "How about Tokyo?", "In London?", "Seattle?")
+        location_followup_patterns = [
+            r"^\s*(?:what|how)\s+about\s+(?:in\s+)?(.+?)\s*[?!.]*$",
+            r"^\s*and\s+(?:in\s+)?(.+?)\s*[?!.]*$",
+            r"^\s*in\s+(.+?)\s*[?!.]*$",
+            r"^\s*what\s+(?:is|about)\s+the\s+(?:weather|time)\s+in\s+(.+?)\s*[?!.]*$",
+            r"^\s*what\s+is\s+it\s+in\s+(.+?)\s*[?!.]*$",
+            r"^\s*how\s+is\s+it\s+in\s+(.+?)\s*[?!.]*$",
+        ]
+        target_location = None
+        if session.get("last_tool") in ["weather", "time"]:
+            for pat in location_followup_patterns:
+                m = re.match(pat, ql)
+                if m:
+                    loc_candidate = m.group(1).strip("?!. ")
+                    if loc_candidate and not any(w in loc_candidate for w in ["tomorrow", "today", "that", "it", "me"]):
+                        target_location = loc_candidate
+                        break
+            
+            if not target_location:
+                extracted_standalone = self._extract_location(query)
+                if extracted_standalone and len(ql.split()) <= 3:
+                    target_location = extracted_standalone
+
+        # 5. Sequential Math Continuation ("Plus 20", "* 3", "divide by 2")
+        math_continuation = False
+        math_expr = None
+        if session.get("last_math_result") is not None:
+            math_prefix_pattern = r"^\s*(?:\+|\-|\*|\/|plus|minus|times|multiplied\s+by|divided\s+by|over)\s+(.+)"
+            m_math = re.match(math_prefix_pattern, ql)
+            if m_math:
+                math_continuation = True
+                math_expr = f"{session['last_math_result']} {query}"
+                self._add_thought(f"Continuing calculation from previous result {session['last_math_result']}", math_expr)
+
+        # 6. Search Pronoun Resolution ("Who created it?", "Where is it used?")
+        if session.get("last_search_query"):
+            pronoun_pattern = r"\b(it|them|that)\b"
+            if re.search(pronoun_pattern, ql) and any(ql.startswith(w) for w in ["who", "what", "where", "when", "why", "how", "tell"]):
+                query = re.sub(pronoun_pattern, session["last_search_query"], query, flags=re.IGNORECASE)
+                ql = query.lower()
+                tokens = re.findall(r"[\w']+|[.,!?;]", query)
+                self._add_thought(f"Resolved pronoun to '{session['last_search_query']}'", query)
+
         query_type = self._extract_query_type(tokens)
-        tools = self._identify_tools(tokens)
-        
+        tools = set()
+
+        if is_joke_followup:
+            tools.add("fun")
+            self._add_thought("Recognized joke follow-up request from session context", "fun")
+        elif target_location and session.get("last_tool") in ["weather", "time"]:
+            tools.add(session["last_tool"])
+            self._add_thought(f"Restored conversational tool '{session['last_tool']}' for follow-up location '{target_location}'", target_location)
+        elif math_continuation:
+            tools.add("calculator")
+        else:
+            tools = self._identify_tools(tokens, query)
+
         if not tools:
             if query_type == "greeting_query":
                 response = f"{random.choice(self.greeting_responses)} how can I help you today?"
@@ -821,13 +1045,26 @@ class SemanticParser:
             else:
                 tools.add("search")
                 self._add_thought("Defaulting to search", None)
-        
+
         entities = self._extract_entities(query, tools)
         entities["user_timezone"] = user_timezone
-        
+        entities["session_id"] = session_id
+        entities["session"] = session
+
+        if target_location:
+            entities["location"] = target_location
+
+        if math_continuation and math_expr:
+            entities["search_query"] = math_expr
+
+        # Cross-Tool Location retention (e.g., asking "What's the time?" after weather in Perth)
+        if ("weather" in tools or "time" in tools) and not entities.get("location") and session.get("last_location"):
+            entities["location"] = session["last_location"]
+            self._add_thought(f"Restored location '{session['last_location']}' from session context", session["last_location"])
+
         responses = []
         all_widgets = []
-        
+
         for tool in tools:
             if tool in self.known_tools:
                 result = self.known_tools[tool](entities)
@@ -838,8 +1075,35 @@ class SemanticParser:
                         all_widgets.extend(widgets)
                 else:
                     responses.append(str(result))
-        
+
         final_response = " ".join(responses)
         self._add_thought("Final response generated", final_response)
-        
+
+        session["last_query"] = query
+        session["last_response"] = final_response
+        session["last_widgets"] = all_widgets
+        session["last_thoughts"] = [t.__dict__ for t in self.thoughts]
+        session["last_highlighted_query"] = self._highlight_query(query, entities.get("location"))
+
+        if "weather" in tools:
+            session["last_tool"] = "weather"
+            session["last_intent"] = "weather"
+        elif "time" in tools:
+            session["last_tool"] = "time"
+            session["last_intent"] = "time"
+        elif "calculator" in tools or "calc" in tools:
+            session["last_tool"] = "calculator"
+            session["last_intent"] = "calculator"
+        elif "fun" in tools:
+            session["last_tool"] = "fun"
+            session["last_intent"] = "joke"
+        elif "search" in tools:
+            session["last_tool"] = "search"
+            session["last_intent"] = "search"
+            if entities.get("search_query"):
+                session["last_search_query"] = entities["search_query"]
+
+        if entities.get("location"):
+            session["last_location"] = entities["location"]
+
         return final_response, all_widgets, [t.__dict__ for t in self.thoughts], self._highlight_query(query, entities.get("location"))

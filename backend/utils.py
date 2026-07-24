@@ -1,14 +1,16 @@
-from flask import request
+from flask import request, has_request_context
 from flask_login import current_user
 from typing import Optional
 from backend.database import get_db_connection
 
 def get_client_ip():
+    if not has_request_context():
+        return "127.0.0.1"
     if request.headers.get('CF-Connecting-IP'):
         ip = request.headers.get('CF-Connecting-IP').split(',')[0].strip()
     else:
         ip = request.remote_addr
-    return ip
+    return ip or "127.0.0.1"
 
 def get_user_id_from_token(auth_header: Optional[str]) -> Optional[str]:
     if not auth_header:
@@ -29,6 +31,8 @@ def get_user_id_from_token(auth_header: Optional[str]) -> Optional[str]:
     return None
 
 def get_request_user_id():
+    if not has_request_context():
+        return None
     user_id = current_user.get_id() if current_user.is_authenticated else None
     if not user_id:
         auth_header = request.headers.get('Authorization')
