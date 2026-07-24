@@ -147,7 +147,7 @@ class SemanticParser:
         corrected_words = []
         vocab_list = list(self.command_vocabulary)
 
-        for token in words:
+        for i, token in enumerate(words):
             if not token.isalpha() or len(token) <= 2:
                 corrected_words.append(token)
                 continue
@@ -157,7 +157,22 @@ class SemanticParser:
                 corrected_words.append(token)
                 continue
 
-            matches = difflib.get_close_matches(lowered, vocab_list, n=1, cutoff=0.75)
+            # Protect capitalized words/proper nouns (unless it's the very first word of the query)
+            if (token.istitle() or token.isupper()) and i > 0:
+                corrected_words.append(token)
+                continue
+
+            # Set similarity threshold (higher for short words to avoid false positives like bill -> will)
+            cutoff = 0.80 if len(token) <= 4 else 0.78
+            
+            matches = difflib.get_close_matches(lowered, vocab_list, n=1, cutoff=cutoff)
+            if not matches and len(token) == 4:
+                # Check for letter transposition (e.g. waht -> what)
+                for v in vocab_list:
+                    if len(v) == 4 and sorted(lowered) == sorted(v):
+                        matches = [v]
+                        break
+
             if matches:
                 matched_word = matches[0]
                 if token.isupper():
@@ -348,10 +363,17 @@ class SemanticParser:
         location_pattern = r"\b([A-Za-z][A-Za-z]+(?:\s+[A-Za-z]+)*)\b"
         location_matches = re.finditer(location_pattern, title_query)
         
+        non_location_words = {
+            "what", "where", "when", "how", "why", "who", "is", "are", "was", "were",
+            "the", "a", "an", "weather", "time", "date", "day", "about", "tell", "me",
+            "joke", "jokes", "another", "repeat", "say", "name", "your", "my", "this",
+            "that", "there", "here", "can", "could", "would", "should", "please",
+            "calculate", "compute", "solve", "show", "find", "get", "check"
+        }
         for match in location_matches:
             location = match.group(1).strip()
-            if not any(word.lower() in location.lower() for word in 
-                      ["what", "where", "when", "how", "why", "the", "weather", "time", "about"]):
+            loc_words = set(w.lower() for w in location.split())
+            if not (loc_words & non_location_words):
                 self._add_thought("Found standalone location", location)
                 return location
         
@@ -400,14 +422,14 @@ class SemanticParser:
                 timezone = pytz.timezone(timezone_str)
                 current_time = datetime.now(timezone)
                 time_str = current_time.strftime("%I:%M %p")
-                return f"The current time in {location} is {time_str} ({timezone_str})."
+                return f"The current time in {location} is {time_str}."
                 
             else:
                 try:
                     timezone = pytz.timezone(user_timezone)
                     current_time = datetime.now(timezone)
                     time_str = current_time.strftime("%I:%M %p")
-                    return f"The current time is {time_str} ({user_timezone})."
+                    return f"The current time is {time_str}."
                 except:
                     current_time = datetime.now()
                     time_str = current_time.strftime("%I:%M %p")
@@ -786,9 +808,10 @@ class SemanticParser:
 
     def _personal_tool(self, entities: Dict[str, Any]) -> str:
         from flask_login import current_user
-        if current_user.is_authenticated and hasattr(current_user, 'name') and current_user.name:
+        from flask import has_request_context
+        if has_request_context() and current_user and getattr(current_user, 'is_authenticated', False) and getattr(current_user, 'name', None):
             response = f"Your name is {current_user.name}."
-            if hasattr(current_user, 'email') and current_user.email:
+            if getattr(current_user, 'email', None):
                 response += f" You are logged in with the email {current_user.email}."
             self._add_thought("Answered personal query about user identity", response)
             return response
@@ -827,14 +850,49 @@ class SemanticParser:
                 selected_resp = random.choice(resp) if isinstance(resp, list) else resp
                 self._add_thought("Answered chatbot identity/chitchat query", selected_resp)
                 return selected_resp
-        return "I'm here to help you! How can I assist you?"
+        return "I'm here to help you!"
+
+    def format_response_text(self, text: str) -> str:
+        text = text.strip()
+        if not text:
+            return ""
+            
+        # 1. Clean up duplicate or mismatched double punctuation (e.g. !., ?., .., .?)
+        text = re.sub(r'([?!.])\s*[\.]+', r'\1', text)
+        text = re.sub(r'([?!.])\s*([?!])', r'\1', text)
+        text = re.sub(r'[,;]\s*([?!.])', r'\1', text)
+        
+        # 2. Lowercase common words following "and" when joining clauses halfway through sentences
+        def fix_and_cap(m):
+            word = m.group(1)
+            if word.lower() in ["the", "a", "an", "this", "that", "it", "is", "are", "we", "you", "he", "she"]:
+                return "and " + word.lower()
+            return m.group(0)
+            
+        text = re.sub(r'\band\s+([A-Z][a-z]+)\b', fix_and_cap, text)
+
+        # 3. Capitalize first letter of the overall text
+        if text and text[0].islower():
+            text = text[0].upper() + text[1:]
+
+        # 4. Capitalize first letter of every sentence after punctuation (. ! ?)
+        def cap_after_punct(m):
+            return m.group(1) + m.group(2).upper()
+            
+        text = re.sub(r'([.!?]\s+)([a-z])', cap_after_punct, text)
+
+        # 5. Ensure text ends with valid sentence-ending punctuation (. ! ?)
+        if text and text[-1] not in '.!?':
+            text += '.'
+
+        return text
 
     def _should_split_query(self, query: str) -> List[str]:
         ql = query.lower()
-        if ' and ' not in ql and ' then ' not in ql:
+        if ' and ' not in ql and ' then ' not in ql and ',' not in ql:
             return []
             
-        pattern = r'\s+and\s+then\s+|\s+then\s+|\s+and\s+'
+        pattern = r'\s*,\s*|\s+and\s+then\s+|\s+then\s+|\s+and\s+'
         segments = re.split(pattern, query, flags=re.IGNORECASE)
         if len(segments) < 2:
             return []
@@ -855,7 +913,7 @@ class SemanticParser:
             "what", "how", "when", "where", "who", "why", "is", "are", "can", "could", "would", "should",
             "turn", "switch", "set", "dim", "brighten", "open", "close", "activate", "run", "start", "stop",
             "play", "pause", "tell", "show", "find", "get", "check", "read", "status", "state", "was", "were",
-            "has", "have", "temperature", "temp", "tempature", "temperatue", "temperatur", "humidity", "humid", "humdity", "humidy", "humidty", "presence", "motion"
+            "has", "have", "temperature", "temp", "tempature", "temperatue", "temperatur", "humidity", "humid", "humdity", "humidy", "humidty", "presence", "motion", "joke", "jokes", "time", "date", "day", "name"
         }
         
         valid_segments = []
@@ -885,14 +943,14 @@ class SemanticParser:
                         seg += '?'
                 
                 resp, widgets, thoughts, highlighted = self.process_single(seg, user_timezone, session_id=session_id)
-                responses.append(resp)
+                if resp and resp.strip():
+                    responses.append(self.format_response_text(resp))
                 all_widgets.extend(widgets)
                 all_thoughts.extend(thoughts)
                 highlighted_parts.append(highlighted)
                 
-            combined_response = " and ".join([r.strip().rstrip('.') for r in responses if r.strip()])
-            if combined_response:
-                combined_response = combined_response[0].upper() + combined_response[1:] + "."
+            combined_response = " ".join(responses)
+            combined_response = self.format_response_text(combined_response)
                 
             combined_highlighted = " <span class=\"conjunction\">and</span> ".join(highlighted_parts)
             return combined_response, all_widgets, all_thoughts, combined_highlighted
@@ -1076,7 +1134,7 @@ class SemanticParser:
                 else:
                     responses.append(str(result))
 
-        final_response = " ".join(responses)
+        final_response = self.format_response_text(" ".join(responses))
         self._add_thought("Final response generated", final_response)
 
         session["last_query"] = query
