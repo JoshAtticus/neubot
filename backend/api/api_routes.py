@@ -12,7 +12,7 @@ import requests
 import time
 from datetime import datetime
 
-from backend.core.session import get_conversation_session
+from backend.core.session import get_conversation_session, save_session_client_skills
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
 parser = SemanticParser()
@@ -60,8 +60,7 @@ def session_skills():
     if validation_error:
         return jsonify({"success": False, "error": validation_error}), 400
         
-    sess = get_conversation_session(session_id)
-    sess["client_skills"] = skills
+    save_session_client_skills(session_id, skills)
     return jsonify({"success": True, "registered_skills_count": len(skills)})
 
 @api_bp.route('/limits', methods=['GET'])

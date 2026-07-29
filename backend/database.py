@@ -81,6 +81,14 @@ def init_db():
             callback_url TEXT NOT NULL
         )
         ''')
+
+        cursor.execute('''
+        CREATE TABLE IF NOT EXISTS session_client_skills (
+            session_id TEXT PRIMARY KEY,
+            skills_json TEXT NOT NULL,
+            updated_at DATETIME NOT NULL
+        )
+        ''')
         
         # Rate Limiter Tables
         cursor.execute('''
