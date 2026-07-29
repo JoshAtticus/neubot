@@ -12,17 +12,20 @@ import requests
 import time
 from datetime import datetime
 
+from backend.core.session import get_conversation_session
+
 api_bp = Blueprint('api', __name__, url_prefix='/api')
 parser = SemanticParser()
 rate_limiter = RateLimiter()
 
 @api_bp.route('/query', methods=['POST'])
 def query():
-    data = request.json
+    data = request.json or {}
     query_text = data.get('query', '')
     user_timezone = data.get('timezone', Config.DEFAULT_TIMEZONE)
+    session_id = data.get('session_id')
     
-    response, widgets, thoughts, highlighted_query = parser.process(query_text, user_timezone)
+    response, widgets, thoughts, highlighted_query = parser.process(query_text, user_timezone, session_id=session_id)
     
     # Serialize thoughts
     thoughts_serializable = []
@@ -38,6 +41,28 @@ def query():
         "thoughts": thoughts_serializable,
         "highlightedQuery": highlighted_query
     })
+
+@api_bp.route('/session/skills', methods=['GET', 'POST'])
+def session_skills():
+    if request.method == 'GET':
+        session_id = request.args.get('session_id')
+        sess = get_conversation_session(session_id)
+        return jsonify({"skills": sess.get("client_skills", [])})
+    
+    data = request.json or {}
+    skills = data.get('skills')
+    session_id = data.get('session_id')
+    
+    if not isinstance(skills, list):
+        return jsonify({"success": False, "error": "'skills' must be a list"}), 400
+        
+    validation_error = parser.validate_client_skills(skills)
+    if validation_error:
+        return jsonify({"success": False, "error": validation_error}), 400
+        
+    sess = get_conversation_session(session_id)
+    sess["client_skills"] = skills
+    return jsonify({"success": True, "registered_skills_count": len(skills)})
 
 @api_bp.route('/limits', methods=['GET'])
 def get_rate_limits():

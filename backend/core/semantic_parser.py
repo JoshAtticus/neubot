@@ -46,7 +46,8 @@ class SemanticParser:
             
             # Tool & Intent Keywords
             "weather", "time", "date", "day", "calculator", "joke", "jokes", "another", "repeat", "pardon",
-            "hello", "greetings", "goodnight", "morning", "afternoon", "evening",
+            "hello", "greetings", "goodnight", "morning", "afternoon", "evening", "timer", "timers", "alarm", "alarms",
+            "minute", "minutes", "second", "seconds", "hour", "hours", "week", "weeks", "month", "months", "year", "years",
             
             # Home Assistant & Sensor Domains
             "temperature", "humidity", "presence", "motion", "occupancy", "light", "lights", "switch",
@@ -142,10 +143,19 @@ class SemanticParser:
     def _add_thought(self, description: str, result: Any):
         self.thoughts.append(ThoughtStep(description, result))
     
-    def _spell_check_query(self, query: str) -> str:
+    def _spell_check_query(self, query: str, client_skills: Optional[List[Dict[str, Any]]] = None) -> str:
         words = re.findall(r"\w+|[^\w\s]", query)
         corrected_words = []
         vocab_list = list(self.command_vocabulary)
+
+        if client_skills:
+            for skill in client_skills:
+                if isinstance(skill, dict):
+                    if skill.get("name"):
+                        vocab_list.extend(re.findall(r"\w+", skill["name"].lower()))
+                    for trig in skill.get("triggers", []):
+                        if isinstance(trig, str):
+                            vocab_list.extend(re.findall(r"\w+", trig.lower()))
 
         for i, token in enumerate(words):
             if not token.isalpha() or len(token) <= 2:
@@ -153,7 +163,7 @@ class SemanticParser:
                 continue
 
             lowered = token.lower()
-            if lowered in self.command_vocabulary:
+            if lowered in vocab_list:
                 corrected_words.append(token)
                 continue
 
@@ -222,7 +232,7 @@ class SemanticParser:
         self._add_thought("No clear query indicator found", "unknown_query")
         return "unknown_query"
     
-    def _identify_tools(self, tokens: List[str], raw_query: str = "") -> Set[str]:
+    def _identify_tools(self, tokens: List[str], raw_query: str = "", client_skills: Optional[List[Dict[str, Any]]] = None) -> Set[str]:
         self._add_thought("Looking for tool references in query", None)
         
         found_tools = set()
@@ -231,6 +241,19 @@ class SemanticParser:
             if clean_token in self.known_tools:
                 self._add_thought("Found tool reference", clean_token)
                 found_tools.add(clean_token)
+
+        if client_skills:
+            for skill in client_skills:
+                if not isinstance(skill, dict):
+                    continue
+                skill_name = skill.get("name")
+                triggers = skill.get("triggers", [])
+                if skill_name and triggers:
+                    for trigger in triggers:
+                        if isinstance(trigger, str) and trigger.lower() in (raw_query or "").lower():
+                            found_tools.add(f"client:{skill_name}")
+                            self._add_thought(f"Inferred client skill '{skill_name}' from trigger '{trigger}'", skill_name)
+                            break
         
         if not found_tools:
             self._add_thought("No specific tools referenced", None)
@@ -311,12 +334,31 @@ class SemanticParser:
                 
         return found_tools
 
-    def _extract_entities(self, query: str, tools: Set[str]) -> Dict[str, Any]:
+    def _extract_entities(self, query: str, tools: Set[str], client_skills: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         self._add_thought("Extracting entities based on identified tools", list(tools))
         
         entities = {}
         
         for tool in tools:
+            if tool.startswith("client:") and client_skills:
+                skill_name = tool.split("client:", 1)[1]
+                skill = next((s for s in client_skills if isinstance(s, dict) and s.get("name") == skill_name), None)
+                if skill:
+                    client_params = {}
+                    for param in skill.get("parameters", []):
+                        if not isinstance(param, dict):
+                            continue
+                        param_name = param.get("name")
+                        regex_pat = param.get("extract_regex")
+                        if param_name and regex_pat:
+                            try:
+                                match = re.search(regex_pat, query, re.IGNORECASE)
+                                if match:
+                                    client_params[param_name] = match.group(1) if match.groups() else match.group(0)
+                            except Exception as e:
+                                self._add_thought(f"Error extracting regex for param '{param_name}'", str(e))
+                    entities[f"client_params:{skill_name}"] = client_params
+
             if tool == "weather" or tool == "time":
                 location = self._extract_location(query)
                 if location:
@@ -340,6 +382,63 @@ class SemanticParser:
         entities.setdefault("search_query", query)
         self._add_thought("Extracted entities", entities)
         return entities
+
+    def validate_client_skills(self, skills: List[Dict[str, Any]]) -> Optional[str]:
+        if not isinstance(skills, list):
+            return "'skills' must be a list"
+
+        for i, skill in enumerate(skills):
+            if not isinstance(skill, dict):
+                return f"Skill at index {i} must be an object"
+            
+            name = skill.get("name")
+            if not name or not isinstance(name, str) or not re.match(r"^[A-Za-z0-9_-]+$", name):
+                return f"Skill at index {i} requires a valid alphanumeric/underscore 'name'"
+
+            triggers = skill.get("triggers")
+            if not isinstance(triggers, list) or not triggers:
+                return f"Skill '{name}' must have a non-empty 'triggers' array"
+
+            for t in triggers:
+                if not isinstance(t, str) or not t.strip():
+                    return f"Skill '{name}' contains invalid trigger: {t}"
+                
+                tokens = re.findall(r"[\w']+|[+\-*/.,!?;]", t)
+                found = self._identify_tools(tokens, t)
+                if any(not tool_name.startswith("client:") for tool_name in found):
+                    return f"Trigger '{t}' for skill '{name}' clashes with built-in neubot tool ({', '.join(found)})"
+                
+                if self._extract_query_type(tokens) == "greeting_query":
+                    return f"Trigger '{t}' for skill '{name}' clashes with built-in greeting phrases"
+                
+                lowered_t = t.lower().strip()
+                if lowered_t in self.known_tools or lowered_t in self.greeting_phrases:
+                    return f"Trigger '{t}' for skill '{name}' clashes with reserved system keywords"
+
+            parameters = skill.get("parameters", [])
+            if not isinstance(parameters, list):
+                return f"Skill '{name}' 'parameters' must be a list"
+
+            for param in parameters:
+                if not isinstance(param, dict):
+                    return f"Skill '{name}' parameter must be an object"
+                p_name = param.get("name")
+                p_regex = param.get("extract_regex")
+                if not p_name or not isinstance(p_name, str):
+                    return f"Skill '{name}' parameter missing 'name'"
+                if p_regex:
+                    if not isinstance(p_regex, str):
+                        return f"Skill '{name}' parameter '{p_name}' 'extract_regex' must be a string"
+                    try:
+                        re.compile(p_regex)
+                    except re.error as e:
+                        return f"Skill '{name}' parameter '{p_name}' has invalid regex pattern '{p_regex}': {str(e)}"
+
+            template = skill.get("response_template") or skill.get("success_response_template")
+            if template and not isinstance(template, str):
+                return f"Skill '{name}' response template must be a string"
+
+        return None
     
     def _extract_location(self, query: str) -> Optional[str]:
         self._add_thought("Looking for location in query", None)
@@ -961,12 +1060,14 @@ class SemanticParser:
         self._reset_thoughts()
         self._add_thought("Received query", query)
         
-        corrected = self._spell_check_query(query)
+        session = get_conversation_session(session_id)
+        client_skills = session.get("client_skills", [])
+
+        corrected = self._spell_check_query(query, client_skills=client_skills)
         if corrected != query:
             self._add_thought(f"Corrected spelling from '{query}' to '{corrected}'", corrected)
             query = corrected
 
-        session = get_conversation_session(session_id)
         ql = query.lower().strip()
         tokens = re.findall(r"[\w']+|[+\-*/.,!?;]", query)
 
@@ -1087,7 +1188,10 @@ class SemanticParser:
         elif math_continuation:
             tools.add("calculator")
         else:
-            tools = self._identify_tools(tokens, query)
+            tools = self._identify_tools(tokens, query, client_skills=client_skills)
+
+        if any(t.startswith("client:") for t in tools) and len(tools) > 1:
+            tools = {t for t in tools if t.startswith("client:") or t not in ("search", "time")}
 
         if not tools:
             if query_type == "greeting_query":
@@ -1104,7 +1208,7 @@ class SemanticParser:
                 tools.add("search")
                 self._add_thought("Defaulting to search", None)
 
-        entities = self._extract_entities(query, tools)
+        entities = self._extract_entities(query, tools, client_skills=session.get("client_skills"))
         entities["user_timezone"] = user_timezone
         entities["session_id"] = session_id
         entities["session"] = session
@@ -1123,8 +1227,31 @@ class SemanticParser:
         responses = []
         all_widgets = []
 
+        client_skills = session.get("client_skills", [])
         for tool in tools:
-            if tool in self.known_tools:
+            if tool.startswith("client:") and client_skills:
+                skill_name = tool.split("client:", 1)[1]
+                skill = next((s for s in client_skills if isinstance(s, dict) and s.get("name") == skill_name), None)
+                if skill:
+                    extracted_params = entities.get(f"client_params:{skill_name}", {})
+                    template = skill.get("response_template") or skill.get("success_response_template")
+                    if template:
+                        try:
+                            text_resp = template.format(**extracted_params)
+                        except Exception:
+                            text_resp = template
+                    else:
+                        text_resp = f"Executing command '{skill_name}'."
+                    
+                    responses.append(text_resp)
+                    all_widgets.append({
+                        "type": "client_command",
+                        "data": {
+                            "command": skill_name,
+                            "parameters": extracted_params
+                        }
+                    })
+            elif tool in self.known_tools:
                 result = self.known_tools[tool](entities)
                 if isinstance(result, tuple) and len(result) == 2:
                     text, widgets = result

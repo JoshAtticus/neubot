@@ -156,6 +156,59 @@
 
         <hr>
 
+        <h3><span class="method post">POST</span> Register Session Client Skills</h3>
+        <p>Declare non-executable native client skills for the current session. Neubot will check these during query parsing and respond with structured client command instructions.</p>
+
+        <div class="endpoint">
+            <code>https://neubot.joshattic.us/api/session/skills</code>
+        </div>
+
+        <h4>Body Parameters</h4>
+        <table>
+            <thead>
+                <tr>
+                    <th>Parameter</th>
+                    <th>Type</th>
+                    <th>Required</th>
+                    <th>Description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>skills</code></td>
+                    <td>array</td>
+                    <td>Yes</td>
+                    <td>List of skill objects (each containing <code>name</code>, <code>triggers</code>, <code>parameters</code>, and <code>response_template</code>).</td>
+                </tr>
+                <tr>
+                    <td><code>session_id</code></td>
+                    <td>string</td>
+                    <td>No</td>
+                    <td>Session identifier. Defaults to request user/IP session if omitted.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4>Example Request</h4>
+        <pre>{
+  "session_id": "session-123",
+  "skills": [
+    {
+      "name": "set_timer",
+      "triggers": ["set a timer for", "set timer for"],
+      "parameters": [
+        {
+          "name": "duration",
+          "extract_regex": "\\b(\\d+\\s*(?:minutes?|seconds?|hours?))\\b"
+        }
+      ],
+      "response_template": "Setting a timer for {duration} on your device."
+    }
+  ]
+}</pre>
+
+        <hr>
+
         <h3><span class="method post">POST</span> Home Assistant Manual Entity Control</h3>
         <p>Manually toggle or control a specific Home Assistant device without natural language parsing.</p>
 
@@ -319,6 +372,18 @@
   }
 }</pre>
 
+
+        <h3>Client Command Widget</h3>
+        <p><code>type: "client_command"</code> -- Returned when a declared native client skill is matched during natural language query parsing.</p>
+        <pre>{
+  "type": "client_command",
+  "data": {
+    "command": "set_timer",
+    "parameters": {
+      "duration": "10 minutes"
+    }
+  }
+}</pre>
 
     </div>
 </body>
