@@ -405,13 +405,17 @@ class SemanticParser:
                 
                 tokens = re.findall(r"[\w']+|[+\-*/.,!?;]", t)
                 found = self._identify_tools(tokens, t)
-                if any(not tool_name.startswith("client:") for tool_name in found):
-                    return f"Trigger '{t}' for skill '{name}' clashes with built-in neubot tool ({', '.join(found)})"
+                specific_tools = {tool_name for tool_name in found if not tool_name.startswith("client:") and tool_name != "search"}
+                if specific_tools:
+                    return f"Trigger '{t}' for skill '{name}' clashes with built-in neubot tool ({', '.join(specific_tools)})"
                 
+                lowered_t = t.lower().strip()
+                if any(lowered_t.startswith(p) or f" {p} " in lowered_t for p in ["search for", "search"]):
+                    return f"Trigger '{t}' for skill '{name}' clashes with explicit search request"
+
                 if self._extract_query_type(tokens) == "greeting_query":
                     return f"Trigger '{t}' for skill '{name}' clashes with built-in greeting phrases"
                 
-                lowered_t = t.lower().strip()
                 if lowered_t in self.known_tools or lowered_t in self.greeting_phrases:
                     return f"Trigger '{t}' for skill '{name}' clashes with reserved system keywords"
 
