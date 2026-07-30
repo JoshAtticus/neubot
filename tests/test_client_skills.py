@@ -93,5 +93,9 @@ class TestClientSkills(unittest.TestCase):
         self.assertEqual(widgets[0]["data"]["command"], "set_timer")
         self.assertEqual(widgets[0]["data"]["parameters"]["duration"], "10 minutes")
 
+    def test_spellcheck_does_not_change_color_red(self):
+        corrected = self.parser._spell_check_query("Set the accent lights to red")
+        self.assertEqual(corrected, "Set the accent lights to red")
+
 if __name__ == "__main__":
     unittest.main()
