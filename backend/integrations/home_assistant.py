@@ -23,6 +23,8 @@ HA_ACTION_VERBS = {
     "activate": "turn_on",
     "start": "turn_on",
     "run": "turn_on",
+    "make": "turn_on",
+    "change": "turn_on",
     "turn off": "turn_off",
     "switch off": "turn_off",
     "deactivate": "turn_off",
@@ -49,6 +51,12 @@ HA_DOMAIN_TERMS = {
     "scenes": "scene",
     "script": "script",
     "scripts": "script",
+    "tv": "media_player",
+    "tvs": "media_player",
+    "television": "media_player",
+    "televisions": "media_player",
+    "media player": "media_player",
+    "media players": "media_player",
 }
 
 SENSOR_KEYWORDS = [
