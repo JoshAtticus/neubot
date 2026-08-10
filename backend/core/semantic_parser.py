@@ -52,7 +52,7 @@ class SemanticParser:
             # Home Assistant & Sensor Domains
             "temperature", "humidity", "presence", "motion", "occupancy", "light", "lights", "switch",
             "switches", "fan", "fans", "lamp", "lamps", "bulb", "bulbs", "downlight", "downlights",
-            "bedroom", "kitchen", "living", "bathroom", "garage", "hallway", "office",
+            "bedroom", "kitchen", "living", "bathroom", "garage", "hallway", "office", "red",
             
             # Math Operators & Words
             "plus", "minus", "times", "multiplied", "divided", "over"

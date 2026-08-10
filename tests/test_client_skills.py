@@ -93,5 +93,19 @@ class TestClientSkills(unittest.TestCase):
         self.assertEqual(widgets[0]["data"]["command"], "set_timer")
         self.assertEqual(widgets[0]["data"]["parameters"]["duration"], "10 minutes")
 
+    def test_spellcheck_does_not_change_color_red(self):
+        corrected = self.parser._spell_check_query("Set the accent lights to red")
+        self.assertEqual(corrected, "Set the accent lights to red")
+
+    def test_identifies_homeassistant_for_make_lights_red_query(self):
+        query = "Make the accent lights red"
+        tools = self.parser._identify_tools(query.split(), query)
+        self.assertIn("homeassistant", tools)
+
+    def test_identifies_homeassistant_for_tv_state_query(self):
+        query = "Is the living room TV on"
+        tools = self.parser._identify_tools(query.split(), query)
+        self.assertIn("homeassistant", tools)
+
 if __name__ == "__main__":
     unittest.main()
