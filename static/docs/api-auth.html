@@ -7,9 +7,11 @@
     <title>Authentication API - neubot</title>
     <link rel="stylesheet" href="../styles.css">
     <link rel="stylesheet" href="../ui-kit.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css"
-        crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" crossorigin="anonymous">
     <link rel="icon" href="../neubot-icon.svg" type="image/svg+xml">
+    <script defer src="/assets/u-script.js" data-website-id="e5c4978b-0f53-4727-b2c3-f0a565ab8b70"></script>
+    <script defer src="/assets/u-recorder.js" data-website-id="e5c4978b-0f53-4727-b2c3-f0a565ab8b70"></script>
+    <script defer data-domain="neubot.joshattic.us" data-api="/metrics/v8-push" src="/assets/v8-core.js"></script>
     <style>
         .docs-container {
             max-width: 800px;
@@ -24,7 +26,8 @@
             font-size: 0.95em;
         }
 
-        th, td {
+        th,
+        td {
             text-align: left;
             padding: 12px;
             border-bottom: 1px solid var(--color-border-medium);
@@ -42,7 +45,7 @@
             font-family: monospace;
             font-size: 0.9em;
         }
-        
+
         pre {
             background: var(--color-background-secondary);
             padding: 15px;
@@ -58,22 +61,29 @@
             font-weight: bold;
             text-transform: uppercase;
         }
-        
-        .get { background-color: rgba(61, 169, 252, 0.1); color: #3da9fc; }
-        .post { background-color: rgba(43, 203, 186, 0.1); color: #2bcbba; }
+
+        .get {
+            background-color: rgba(61, 169, 252, 0.1);
+            color: #3da9fc;
+        }
+
+        .post {
+            background-color: rgba(43, 203, 186, 0.1);
+            color: #2bcbba;
+        }
     </style>
 </head>
 
 <body>
     <div class="docs-container">
         <a href="index.html" class="back-link"><i class="fas fa-arrow-left"></i> Back to Docs</a>
-        
+
         <h1>Authentication API</h1>
         <p>Neubot uses JSON Web Tokens (JWT) for API authentication. This allows you to securely access protected endpoints from your applications.</p>
 
         <h2>Authentication Flow</h2>
         <p>To obtain an API token for a user, you must initiate an OAuth2 login flow with Neubot.</p>
-        
+
         <ol>
             <li>Redirect the user to the Neubot App Login endpoint with your detailed callback URL.</li>
             <li>The user signs in with their preferred provider (Google/GitHub).</li>
@@ -86,7 +96,7 @@
 
         <h3><span class="method get">GET</span> Initiate App Login</h3>
         <p>Starts the authentication process.</p>
-        
+
         <div class="endpoint">
             <code>https://neubot.joshattic.us/login/app/</code>
         </div>
@@ -145,4 +155,5 @@
 
     </div>
 </body>
+
 </html>
