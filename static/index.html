@@ -8,6 +8,11 @@
     <title>neubot</title>
     <link rel="stylesheet" href="ui-kit.css">
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="joshatticus-ui.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,300..800&family=Unbounded:wght@500;600;700&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,-50..200">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" crossorigin="anonymous">
     <link rel="icon" href="neubot-icon.svg" type="image/svg+xml">
     <script defer data-domain="neubot.joshattic.us" data-api="/metrics/v8-push" src="/assets/v8-core.js"></script>
@@ -18,15 +23,21 @@
     <script defer src="/assets/u-recorder.js" data-website-id="e5c4978b-0f53-4727-b2c3-f0a565ab8b70"></script>
 </head>
 
-</head>
-
 <body>
     <div class="container">
         <div class="header-container">
             <h1>neubot</h1>
-            <button id="settings-button" class="settings-button">
-                <i class="fas fa-cog"></i>
-            </button>
+            <div class="header-actions">
+                <button id="settings-button" class="settings-button" aria-label="Settings" title="Settings">
+                    <i class="fas fa-cog"></i>
+                </button>
+                <button id="ja-apps-btn" class="ja-action-btn" aria-label="JoshAtticusID Apps" aria-expanded="false" aria-haspopup="dialog" title="JoshAtticusID Apps">
+                    <span class="material-symbols-rounded">apps</span>
+                </button>
+                <button id="ja-account-btn" class="ja-action-btn ja-avatar-btn" aria-label="Account" aria-expanded="false" aria-haspopup="dialog" title="Account">
+                    <img id="ja-header-avatar" src="user-icon.svg" alt="Account">
+                </button>
+            </div>
         </div>
 
         <div class="chat-container" id="chat-container">
@@ -205,7 +216,7 @@
                         <div class="about-content">
                             <div class="about-section">
                                 <h4>Version</h4>
-                                <p>2026.07.24</p>
+                                <p>2026.12.12</p>
                             </div>
                             <div class="about-section">
                                 <h4>Legal</h4>
@@ -321,6 +332,7 @@
         </div>
     </div>
 
+    <script src="joshatticus-ui.js"></script>
     <script src="script.js"></script>
 </body>
 

@@ -953,6 +953,11 @@ document.addEventListener('DOMContentLoaded', function () {
     async function updateUserInfo() {
         try {
             const userInfo = await getUserInfo();
+            if (window.joshAtticusUI) {
+                window.joshAtticusUI.updateUser(userInfo);
+            } else {
+                window.__pendingJoshAtticusUserInfo = userInfo;
+            }
             const accountLoggedIn = document.getElementById('account-logged-in');
             const accountLoggedOut = document.getElementById('account-logged-out');
             const sidebarAvatarImg = document.getElementById('sidebar-avatar-img');

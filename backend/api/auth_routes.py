@@ -12,6 +12,7 @@ auth_bp = Blueprint('auth', __name__)
 
 @auth_bp.route('/logout')
 def logout():
+    session.pop('joshatticus_access_token', None)
     logout_user()
     return redirect('/')
 
@@ -130,10 +131,15 @@ def auth_joshatticusid():
         return "Invalid authentication state. Please try again.", 403
         
     token = oauth.joshatticusid.authorize_access_token()
+    if token and token.get('access_token'):
+        session['joshatticus_access_token'] = token.get('access_token')
     resp = oauth.joshatticusid.get('https://id.joshattic.us/oauth/userinfo', token=token)
     user_info = resp.json()
     
     user_id = f"joshid_{user_info['sub']}"
+    profile_pic = user_info.get('picture')
+    if isinstance(profile_pic, str) and profile_pic.startswith('http://id.joshattic.us'):
+        profile_pic = profile_pic.replace('http://id.joshattic.us', 'https://id.joshattic.us', 1)
     
     with get_db_connection() as conn:
         cursor = conn.cursor()
@@ -144,7 +150,13 @@ def auth_joshatticusid():
         if not existing_user:
             cursor.execute(
                 "INSERT INTO users (id, name, email, provider, profile_pic) VALUES (?, ?, ?, ?, ?)",
-                (user_id, user_info.get('name'), user_info.get('email'), 'joshatticusid', user_info.get('picture'))
+                (user_id, user_info.get('name'), user_info.get('email'), 'joshatticusid', profile_pic)
+            )
+            conn.commit()
+        else:
+            cursor.execute(
+                "UPDATE users SET name = ?, email = ?, profile_pic = ? WHERE id = ?",
+                (user_info.get('name'), user_info.get('email'), profile_pic, user_id)
             )
             conn.commit()
             
@@ -153,7 +165,7 @@ def auth_joshatticusid():
         name=user_info.get('name'),
         email=user_info.get('email'),
         provider='joshatticusid',
-        profile_pic=user_info.get('picture')
+        profile_pic=profile_pic
     )
     login_user(user)
     

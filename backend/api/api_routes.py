@@ -89,7 +89,7 @@ def get_user_info():
                 temp_unit = row['temp_unit']
 
     if current_user.is_authenticated:
-        return jsonify({
+        payload = {
             "authenticated": True,
             "user": {
                 "id": current_user.id,
@@ -99,7 +99,10 @@ def get_user_info():
                 "profile_pic": current_user.profile_pic,
                 "temp_unit": temp_unit
             }
-        })
+        }
+        if current_user.provider == 'joshatticusid':
+            payload["joshatticus_access_token"] = session.get('joshatticus_access_token')
+        return jsonify(payload)
     else:
         if user_id:
             user = User.get(user_id)

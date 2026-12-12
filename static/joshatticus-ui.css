@@ -1,0 +1,835 @@
+/* ==========================================================================
+   JoshAtticusID Account Menu & Apps Launcher (Material 3 Expressive)
+   ========================================================================== */
+
+:root {
+    --ja-surface: #282a2f;
+    --ja-surface-subtle: #1d2024;
+    --ja-surface-hover: rgba(255, 255, 255, 0.08);
+    --ja-surface-active: rgba(255, 255, 255, 0.14);
+    --ja-border: rgba(196, 198, 208, 0.12);
+    --ja-border-strong: rgba(196, 198, 208, 0.24);
+    --ja-text: #e3e2e6;
+    --ja-text-muted: #c4c6d0;
+    --ja-accent: #a8c7fa;
+    --ja-accent-bg: rgba(168, 199, 250, 0.14);
+    --ja-scrim: rgba(12, 14, 19, 0.58);
+    --ja-shadow: 0 12px 40px rgba(0, 0, 0, 0.48);
+    --ja-font: 'Google Sans Flex', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --ja-wordmark-font: 'Unbounded', sans-serif;
+}
+
+/* Header Action Bar */
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+}
+
+.ja-action-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--ja-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    position: relative;
+    transition: background-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+    flex-shrink: 0;
+}
+
+.ja-action-btn:hover {
+    background-color: var(--ja-surface-hover);
+}
+
+.ja-action-btn:active {
+    transform: scale(0.94);
+}
+
+.ja-action-btn.ja-active {
+    background-color: var(--ja-surface-active);
+}
+
+.ja-action-btn .material-symbols-rounded {
+    font-size: 24px;
+    line-height: 1;
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    user-select: none;
+}
+
+.ja-avatar-btn {
+    padding: 3px;
+}
+
+.ja-avatar-btn.ja-active {
+    background-color: transparent;
+    box-shadow: 0 0 0 2px var(--ja-accent);
+}
+
+.ja-avatar-btn img {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background-color: #1d2024;
+}
+
+/* Scrim (used on mobile bottom sheets & confirm dialog) */
+.ja-scrim {
+    position: fixed;
+    inset: 0;
+    background: var(--ja-scrim);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    z-index: 1200;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+    touch-action: none;
+    overscroll-behavior: none;
+}
+
+.ja-scrim.ja-open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Shared Popup Base */
+.ja-popup {
+    position: fixed;
+    z-index: 1210;
+    background: var(--ja-surface);
+    border: 1px solid var(--ja-border);
+    box-shadow: var(--ja-shadow);
+    color: var(--ja-text);
+    font-family: var(--ja-font);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(16px);
+    transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1), opacity 0.2s ease, visibility 0.24s ease;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+}
+
+.ja-popup.ja-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.ja-popup.ja-dragging {
+    transition: none !important;
+}
+
+.ja-drag-handle-wrap {
+    display: none;
+    justify-content: center;
+    padding: 6px 0 10px;
+    cursor: grab;
+    touch-action: none;
+}
+
+.ja-drag-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(196, 198, 208, 0.38);
+}
+
+/* ==========================================================================
+   Account Menu Popup
+   ========================================================================== */
+.ja-account-popup {
+    width: 316px;
+    border-radius: 28px;
+    padding: 18px 20px 16px;
+}
+
+.ja-account-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.ja-account-email {
+    font-size: 13px;
+    color: var(--ja-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.ja-close-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--ja-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.ja-close-btn:hover {
+    background: var(--ja-surface-hover);
+    color: var(--ja-text);
+}
+
+.ja-close-btn .material-symbols-rounded {
+    font-size: 18px;
+}
+
+.ja-account-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    margin-bottom: 18px;
+}
+
+.ja-account-avatar {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--ja-accent);
+    background: #1d2024;
+    margin-bottom: 12px;
+}
+
+.ja-account-avatar.ja-avatar-neutral {
+    border-color: rgba(196, 198, 208, 0.25);
+}
+
+.ja-account-greeting {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ja-text);
+    margin: 0;
+    line-height: 1.25;
+    word-break: break-word;
+}
+
+.ja-wordmark-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    color: var(--ja-text-muted);
+}
+
+.ja-wordmark-row img {
+    width: 14px;
+    height: 14px;
+    display: block;
+}
+
+.ja-wordmark-text {
+    font-family: var(--ja-wordmark-font);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ja-text-muted);
+}
+
+.ja-account-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.ja-pill-btn {
+    width: 100%;
+    border-radius: 999px;
+    padding: 10px 18px;
+    font-family: var(--ja-font);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+}
+
+.ja-pill-btn:active {
+    transform: scale(0.98);
+}
+
+.ja-pill-outlined {
+    background: transparent;
+    color: var(--ja-accent);
+    border: 1px solid var(--ja-border-strong);
+}
+
+.ja-pill-outlined:hover {
+    background: var(--ja-accent-bg);
+    border-color: rgba(168, 199, 250, 0.45);
+}
+
+.ja-pill-subtle {
+    background: var(--ja-surface-subtle);
+    color: var(--ja-text-muted);
+    border: 1px solid transparent;
+    font-size: 13px;
+    padding: 11px 18px;
+}
+
+.ja-pill-subtle:hover {
+    background: #17191d;
+    color: var(--ja-text);
+}
+
+.ja-pill-subtle .material-symbols-rounded {
+    font-size: 18px;
+}
+
+/* ==========================================================================
+   Apps Launcher Popup
+   ========================================================================== */
+.ja-apps-popup {
+    width: 332px;
+    max-height: 480px;
+    border-radius: 28px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.ja-apps-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 16px 14px 18px;
+    overscroll-behavior: contain;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* Arrowless WebKit scrollbar inset inside 28px rounded container */
+.ja-apps-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.ja-apps-scroll::-webkit-scrollbar-button {
+    display: none;
+    height: 0;
+    width: 0;
+}
+
+.ja-apps-scroll::-webkit-scrollbar-track {
+    background: transparent;
+    margin: 14px 0;
+}
+
+.ja-apps-scroll::-webkit-scrollbar-thumb {
+    background: rgba(196, 198, 208, 0.24);
+    border-radius: 999px;
+}
+
+.ja-apps-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(196, 198, 208, 0.4);
+}
+
+.ja-apps-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 6px 12px;
+}
+
+.ja-apps-section-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ja-text-muted);
+    margin: 0;
+}
+
+.ja-edit-toggle-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--ja-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.ja-edit-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.ja-edit-toggle-btn.ja-editing {
+    background: var(--ja-accent-bg);
+    color: var(--ja-accent);
+}
+
+.ja-edit-toggle-btn .material-symbols-rounded {
+    font-size: 18px;
+}
+
+.ja-edit-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 6px 12px;
+}
+
+.ja-sort-label {
+    font-size: 12px;
+    color: var(--ja-text-muted);
+    flex-shrink: 0;
+}
+
+.ja-sort-select {
+    flex: 1;
+    min-width: 0;
+    background: var(--ja-surface-subtle);
+    color: var(--ja-text);
+    border: 1px solid var(--ja-border-strong);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-family: var(--ja-font);
+    font-size: 12px;
+    outline: none;
+    cursor: pointer;
+}
+
+.ja-sort-select:focus {
+    border-color: var(--ja-accent);
+}
+
+.ja-apps-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.ja-app-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 10px 6px 8px;
+    border-radius: 16px;
+    text-decoration: none;
+    color: var(--ja-text);
+    min-width: 0;
+    overflow: hidden;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.14s ease;
+    user-select: none;
+}
+
+.ja-app-tile:hover {
+    background: var(--ja-surface-hover);
+}
+
+.ja-app-tile:active {
+    transform: scale(0.96);
+}
+
+.ja-app-tile.ja-tile-editing {
+    background: rgba(255, 255, 255, 0.04);
+    cursor: grab;
+}
+
+.ja-app-tile.ja-tile-editing:active {
+    cursor: grabbing;
+    transform: none;
+}
+
+.ja-app-tile.ja-drag-over {
+    outline: 2px dashed var(--ja-accent);
+    outline-offset: -2px;
+    background: var(--ja-accent-bg);
+}
+
+.ja-app-icon-wrap {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+    background: rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+    margin-bottom: 8px;
+}
+
+.ja-app-icon-wrap.ja-icon-loading::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        110deg,
+        rgba(255, 255, 255, 0.05) 25%,
+        rgba(255, 255, 255, 0.16) 50%,
+        rgba(255, 255, 255, 0.05) 75%
+    );
+    background-size: 200% 100%;
+    animation: jaShimmer 1.3s infinite linear;
+}
+
+.ja-app-icon {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    border-radius: 12px;
+    opacity: 0;
+    transform: scale(0.9);
+    transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ja-app-icon.ja-loaded {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.ja-app-label {
+    width: 100%;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.3;
+    text-align: center;
+    color: var(--ja-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Edit Mode Controls on Tile */
+.ja-pin-btn {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(29, 32, 36, 0.86);
+    color: var(--ja-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    z-index: 2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ja-pin-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    color: var(--ja-text);
+}
+
+.ja-pin-btn.ja-pinned {
+    background: var(--ja-accent);
+    color: #0b192c;
+}
+
+.ja-pin-btn .material-symbols-rounded {
+    font-size: 14px;
+    font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 20;
+}
+
+.ja-pinned-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ja-accent);
+}
+
+.ja-reorder-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 6px;
+}
+
+.ja-reorder-btn {
+    width: 24px;
+    height: 22px;
+    border-radius: 6px;
+    border: 1px solid var(--ja-border-strong);
+    background: var(--ja-surface-subtle);
+    color: var(--ja-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    font-size: 14px;
+    transition: background-color 0.15s ease;
+}
+
+.ja-reorder-btn:hover:not(:disabled) {
+    background: var(--ja-surface-active);
+}
+
+.ja-reorder-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.ja-reorder-btn .material-symbols-rounded {
+    font-size: 15px;
+}
+
+.ja-apps-divider {
+    height: 1px;
+    background: var(--ja-border);
+    margin: 14px 6px 12px;
+}
+
+/* Shimmer Skeleton Grid */
+@keyframes jaShimmer {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+.ja-skeleton-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 6px 8px;
+}
+
+.ja-skeleton-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    margin-bottom: 8px;
+    background: linear-gradient(
+        110deg,
+        rgba(255, 255, 255, 0.05) 25%,
+        rgba(255, 255, 255, 0.14) 50%,
+        rgba(255, 255, 255, 0.05) 75%
+    );
+    background-size: 200% 100%;
+    animation: jaShimmer 1.3s infinite linear;
+}
+
+.ja-skeleton-label {
+    width: 56px;
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(
+        110deg,
+        rgba(255, 255, 255, 0.05) 25%,
+        rgba(255, 255, 255, 0.14) 50%,
+        rgba(255, 255, 255, 0.05) 75%
+    );
+    background-size: 200% 100%;
+    animation: jaShimmer 1.3s infinite linear;
+}
+
+/* Message / Empty / Auth Error States in Launcher */
+.ja-launcher-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 20px 14px 16px;
+    gap: 12px;
+}
+
+.ja-launcher-state-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--ja-surface-subtle);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ja-launcher-state-icon img {
+    width: 22px;
+    height: 22px;
+}
+
+.ja-launcher-state-icon .material-symbols-rounded {
+    font-size: 22px;
+    color: var(--ja-accent);
+}
+
+.ja-launcher-state-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ja-text);
+}
+
+.ja-launcher-state-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ja-text-muted);
+}
+
+/* ==========================================================================
+   Sign-out Confirmation Dialog
+   ========================================================================== */
+.ja-confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(12, 14, 19, 0.65);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    z-index: 1300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+.ja-confirm-backdrop.ja-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.ja-confirm-dialog {
+    width: 100%;
+    max-width: 320px;
+    background: var(--ja-surface);
+    border: 1px solid var(--ja-border);
+    border-radius: 28px;
+    box-shadow: var(--ja-shadow);
+    padding: 24px 24px 20px;
+    font-family: var(--ja-font);
+    color: var(--ja-text);
+    transform: translateY(14px) scale(0.97);
+    transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ja-confirm-backdrop.ja-open .ja-confirm-dialog {
+    transform: translateY(0) scale(1);
+}
+
+.ja-confirm-title {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ja-text);
+}
+
+.ja-confirm-body {
+    margin: 0 0 22px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ja-text-muted);
+}
+
+.ja-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.ja-confirm-btn {
+    border-radius: 999px;
+    padding: 9px 18px;
+    font-family: var(--ja-font);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    transition: background-color 0.16s ease;
+}
+
+.ja-confirm-cancel {
+    background: transparent;
+    color: var(--ja-accent);
+}
+
+.ja-confirm-cancel:hover {
+    background: var(--ja-accent-bg);
+}
+
+.ja-confirm-submit {
+    background: var(--ja-accent);
+    color: #0b192c;
+}
+
+.ja-confirm-submit:hover {
+    background: #bed6fb;
+}
+
+/* ==========================================================================
+   Mobile Bottom Sheet (<= 640px)
+   ========================================================================== */
+@media (max-width: 640px) {
+    .ja-popup {
+        left: 0 !important;
+        right: 0 !important;
+        top: auto !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        border-radius: 28px 28px 0 0 !important;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        transform: translateY(100%);
+    }
+
+    .ja-popup.ja-open {
+        transform: translateY(0);
+    }
+
+    .ja-drag-handle-wrap {
+        display: flex;
+    }
+
+    .ja-account-popup {
+        padding: 12px 20px 28px;
+    }
+
+    .ja-apps-popup {
+        max-height: 78vh;
+    }
+
+    .ja-apps-scroll {
+        padding: 4px 16px 28px;
+    }
+}
